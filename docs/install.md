@@ -74,6 +74,9 @@ Points to decide here:
   `tls` to connect with libpq's default (`prefer`).
 - **Pooler.** `host` may point at a CNPG `Pooler` Service in session mode. Schema work always
   uses `directHost`, which must reach the primary directly (default `<cluster>-rw`).
+- **Cluster namespace.** The CNPG cluster may run in another namespace; set
+  `clusterRef.namespace` and copy the credentials and CA Secrets into the Zabbix namespace
+  (see [A cluster in another namespace](architecture.md#a-cluster-in-another-namespace)).
 - **Backups.** Configure CNPG backups now. Schema upgrades wait for a recent completed
   `Backup` (see [Upgrades](upgrades.md)). [`examples/backup-s3.yaml`](../examples/backup-s3.yaml)
   sets up the barman-cloud plugin for an S3-compatible store:

@@ -34,7 +34,7 @@ func testSpec() Spec {
 		ObjectMeta: metav1.ObjectMeta{Name: "zabbix", Namespace: "ns", UID: "uid"},
 	}
 	db := &zabbixv1alpha1.ZabbixDatabase{Spec: zabbixv1alpha1.ZabbixDatabaseSpec{
-		ClusterRef:     zabbixv1alpha1.LocalObjectReference{Name: "pg"},
+		ClusterRef:     zabbixv1alpha1.ClusterReference{Name: "pg"},
 		CredentialsRef: zabbixv1alpha1.CredentialsReference{SecretName: "creds", UsernameKey: "user", PasswordKey: "pass"},
 	}}
 	return Spec{Owner: owner, System: "zabbix", Command: CommandPrecheck, Args: []string{"--target-version=8.0.0rc1"},

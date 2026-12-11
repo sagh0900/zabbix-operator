@@ -186,7 +186,7 @@ func clusterReadiness(db *zabbixv1alpha1.ZabbixDatabase, c cnpgCluster) (bool, s
 	switch {
 	case !c.found:
 		return false, ReasonClusterNotFound,
-			fmt.Sprintf("CNPG Cluster %q not found", db.Spec.ClusterRef.Name)
+			fmt.Sprintf("CNPG Cluster %q not found", clusterName(db))
 	case c.currentPrimary == "":
 		return false, ReasonNoPrimary, "the cluster has no primary"
 	case c.targetPrimary != "" && c.targetPrimary != c.currentPrimary:
@@ -224,4 +224,13 @@ func flapSettings(db *zabbixv1alpha1.ZabbixDatabase) (int, time.Duration) {
 		}
 	}
 	return threshold, window
+}
+
+// clusterName names the CNPG Cluster for messages, with its namespace when it is not the
+// namespace of the ZabbixDatabase.
+func clusterName(db *zabbixv1alpha1.ZabbixDatabase) string {
+	if ns := db.ClusterNamespace(); ns != db.Namespace {
+		return ns + "/" + db.Spec.ClusterRef.Name
+	}
+	return db.Spec.ClusterRef.Name
 }

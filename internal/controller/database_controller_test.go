@@ -86,7 +86,7 @@ func createDatabase(t *testing.T, ns string) *zabbixv1alpha1.ZabbixDatabase {
 	db := &zabbixv1alpha1.ZabbixDatabase{
 		ObjectMeta: metav1.ObjectMeta{Name: "zabbix-db", Namespace: ns},
 		Spec: zabbixv1alpha1.ZabbixDatabaseSpec{
-			ClusterRef:     zabbixv1alpha1.LocalObjectReference{Name: "pg"},
+			ClusterRef:     zabbixv1alpha1.ClusterReference{Name: "pg"},
 			CredentialsRef: zabbixv1alpha1.CredentialsReference{SecretName: "creds"},
 		},
 	}
@@ -139,6 +139,31 @@ func TestDatabase_RecoversWhenClusterAppears(t *testing.T) {
 
 	createCluster(t, ns)
 	waitReady(t, ns, metav1.ConditionTrue, ReasonReady)
+}
+
+func TestDatabase_ClusterInAnotherNamespace(t *testing.T) {
+	requireEnvtest(t)
+	ns, pgNS := newNamespace(t), newNamespace(t)
+	createSecret(t, ns)
+	db := &zabbixv1alpha1.ZabbixDatabase{
+		ObjectMeta: metav1.ObjectMeta{Name: "zabbix-db", Namespace: ns},
+		Spec: zabbixv1alpha1.ZabbixDatabaseSpec{
+			ClusterRef:     zabbixv1alpha1.ClusterReference{Name: "pg", Namespace: pgNS},
+			CredentialsRef: zabbixv1alpha1.CredentialsReference{SecretName: "creds"},
+		},
+	}
+	if err := k8s.Create(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	// A cluster of the same name in the database's own namespace is not the one.
+	createCluster(t, ns)
+	waitReady(t, ns, metav1.ConditionFalse, ReasonClusterNotFound)
+
+	// The watch follows the cluster in its own namespace.
+	c := createCluster(t, pgNS)
+	waitReady(t, ns, metav1.ConditionTrue, ReasonReady)
+	setClusterStatus(t, c, primary1, primary2)
+	waitReady(t, ns, metav1.ConditionFalse, ReasonSwitchoverInProgress)
 }
 
 func TestDatabase_FollowsSwitchover(t *testing.T) {
@@ -257,7 +282,7 @@ func TestDatabase_RejectsVerifyWithoutCA(t *testing.T) {
 	db := &zabbixv1alpha1.ZabbixDatabase{
 		ObjectMeta: metav1.ObjectMeta{Name: "zabbix-db", Namespace: ns},
 		Spec: zabbixv1alpha1.ZabbixDatabaseSpec{
-			ClusterRef:     zabbixv1alpha1.LocalObjectReference{Name: "pg"},
+			ClusterRef:     zabbixv1alpha1.ClusterReference{Name: "pg"},
 			CredentialsRef: zabbixv1alpha1.CredentialsReference{SecretName: "creds"},
 			TLS:            &zabbixv1alpha1.DatabaseTLS{Mode: "verify-full"},
 		},

@@ -38,7 +38,7 @@ func fixture() Input {
 			Server: zabbixv1alpha1.ServerSpec{Replicas: 2}},
 	}
 	db := &zabbixv1alpha1.ZabbixDatabase{Spec: zabbixv1alpha1.ZabbixDatabaseSpec{
-		ClusterRef:     zabbixv1alpha1.LocalObjectReference{Name: "zabbix-pg"},
+		ClusterRef:     zabbixv1alpha1.ClusterReference{Name: "zabbix-pg"},
 		CredentialsRef: zabbixv1alpha1.CredentialsReference{SecretName: "pg-zabbix-user"},
 	}}
 	return Input{System: sys, Database: db, Version: "7.0.25"}

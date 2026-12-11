@@ -20,6 +20,10 @@ spec:
     - jsonPath: .spec.clusterRef.name
       name: Cluster
       type: string
+    - jsonPath: .spec.clusterRef.namespace
+      name: Cluster NS
+      priority: 1
+      type: string
     - jsonPath: .status.currentPrimary
       name: Primary
       type: string
@@ -60,10 +64,19 @@ spec:
               the credentials Zabbix uses.
             properties:
               clusterRef:
-                description: ClusterRef names the CNPG Cluster in the same namespace.
+                description: ClusterRef names the CNPG Cluster, by default in the
+                  same namespace.
                 properties:
                   name:
                     minLength: 1
+                    type: string
+                  namespace:
+                    description: |-
+                      Namespace of the Cluster. Defaults to the namespace of the ZabbixDatabase. The
+                      operator reads the Cluster and its Backups there; Secrets stay in the namespace of
+                      the ZabbixDatabase.
+                    maxLength: 63
+                    pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                     type: string
                 required:
                 - name
@@ -71,7 +84,8 @@ spec:
               credentialsRef:
                 description: |-
                   CredentialsRef points at the Secret holding the database user and password,
-                  typically the passwordSecret of a CNPG managed role.
+                  typically the passwordSecret of a CNPG managed role. The Secret is in the
+                  namespace of the ZabbixDatabase, because Zabbix pods mount it.
                 properties:
                   passwordKey:
                     default: password
@@ -92,7 +106,7 @@ spec:
               directHost:
                 description: |-
                   DirectHost is the host used for schema work. It must reach the primary directly,
-                  never through a transaction pooler. Defaults to <cluster>-rw.
+                  never through a transaction pooler. Defaults like Host.
                 type: string
               flap:
                 description: Flap configures primary-change damping.
@@ -113,7 +127,8 @@ spec:
               host:
                 description: |-
                   Host is the database host Zabbix connects to, for example a Pooler Service.
-                  Defaults to <cluster>-rw.
+                  Defaults to <cluster>-rw, or <cluster>-rw.<namespace>.svc for a cluster in
+                  another namespace.
                 type: string
               port:
                 default: 5432
@@ -127,8 +142,8 @@ spec:
                 properties:
                   caSecretRef:
                     description: |-
-                      CASecretRef selects the CA certificate that signs the server certificate.
-                      Required for verify-ca and verify-full.
+                      CASecretRef selects the CA certificate that signs the server certificate, in the
+                      namespace of the ZabbixDatabase. Required for verify-ca and verify-full.
                     properties:
                       key:
                         minLength: 1

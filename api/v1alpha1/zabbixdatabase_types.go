@@ -37,16 +37,17 @@ const (
 
 // ZabbixDatabaseSpec references a CloudNativePG cluster and the credentials Zabbix uses.
 type ZabbixDatabaseSpec struct {
-	// ClusterRef names the CNPG Cluster in the same namespace.
-	ClusterRef LocalObjectReference `json:"clusterRef"`
+	// ClusterRef names the CNPG Cluster, by default in the same namespace.
+	ClusterRef ClusterReference `json:"clusterRef"`
 
 	// Host is the database host Zabbix connects to, for example a Pooler Service.
-	// Defaults to <cluster>-rw.
+	// Defaults to <cluster>-rw, or <cluster>-rw.<namespace>.svc for a cluster in
+	// another namespace.
 	// +optional
 	Host string `json:"host,omitempty"`
 
 	// DirectHost is the host used for schema work. It must reach the primary directly,
-	// never through a transaction pooler. Defaults to <cluster>-rw.
+	// never through a transaction pooler. Defaults like Host.
 	// +optional
 	DirectHost string `json:"directHost,omitempty"`
 
@@ -63,7 +64,8 @@ type ZabbixDatabaseSpec struct {
 	Database string `json:"database,omitempty"`
 
 	// CredentialsRef points at the Secret holding the database user and password,
-	// typically the passwordSecret of a CNPG managed role.
+	// typically the passwordSecret of a CNPG managed role. The Secret is in the
+	// namespace of the ZabbixDatabase, because Zabbix pods mount it.
 	CredentialsRef CredentialsReference `json:"credentialsRef"`
 
 	// TLS configures client TLS to PostgreSQL.
@@ -73,6 +75,19 @@ type ZabbixDatabaseSpec struct {
 	// Flap configures primary-change damping.
 	// +optional
 	Flap *FlapSettings `json:"flap,omitempty"`
+}
+
+// ClusterReference names a CNPG Cluster.
+type ClusterReference struct {
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+	// Namespace of the Cluster. Defaults to the namespace of the ZabbixDatabase. The
+	// operator reads the Cluster and its Backups there; Secrets stay in the namespace of
+	// the ZabbixDatabase.
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
 }
 
 // LocalObjectReference names an object in the same namespace.
@@ -106,8 +121,8 @@ type DatabaseTLS struct {
 	// Mode is the libpq sslmode.
 	// +kubebuilder:validation:Enum=require;verify-ca;verify-full
 	Mode string `json:"mode"`
-	// CASecretRef selects the CA certificate that signs the server certificate.
-	// Required for verify-ca and verify-full.
+	// CASecretRef selects the CA certificate that signs the server certificate, in the
+	// namespace of the ZabbixDatabase. Required for verify-ca and verify-full.
 	// +optional
 	CASecretRef *SecretKeyReference `json:"caSecretRef,omitempty"`
 	// ClientCertSecretRef names a kubernetes.io/tls Secret with a client certificate.
@@ -159,6 +174,7 @@ type ZabbixDatabaseStatus struct {
 // +kubebuilder:resource:shortName=zdb
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.tls) || self.spec.tls.mode == 'require' || has(self.spec.tls.caSecretRef)",message="spec.tls.caSecretRef is required for verify-ca and verify-full"
 // +kubebuilder:printcolumn:name="Cluster",type=string,JSONPath=`.spec.clusterRef.name`
+// +kubebuilder:printcolumn:name="Cluster NS",type=string,JSONPath=`.spec.clusterRef.namespace`,priority=1
 // +kubebuilder:printcolumn:name="Primary",type=string,JSONPath=`.status.currentPrimary`
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Reason",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].reason`
@@ -183,12 +199,25 @@ func init() {
 	knownTypes = append(knownTypes, &ZabbixDatabase{}, &ZabbixDatabaseList{})
 }
 
+// ClusterNamespace returns the namespace of the CNPG Cluster.
+func (d *ZabbixDatabase) ClusterNamespace() string {
+	if d.Spec.ClusterRef.Namespace != "" {
+		return d.Spec.ClusterRef.Namespace
+	}
+	return d.Namespace
+}
+
+// ClusterKey identifies the CNPG Cluster as "<namespace>/<name>".
+func (d *ZabbixDatabase) ClusterKey() string {
+	return d.ClusterNamespace() + "/" + d.Spec.ClusterRef.Name
+}
+
 // HostOrDefault returns the host Zabbix connects to.
 func (d *ZabbixDatabase) HostOrDefault() string {
 	if d.Spec.Host != "" {
 		return d.Spec.Host
 	}
-	return d.Spec.ClusterRef.Name + "-rw"
+	return d.defaultHost()
 }
 
 // DirectHostOrDefault returns the host used for schema work.
@@ -196,5 +225,15 @@ func (d *ZabbixDatabase) DirectHostOrDefault() string {
 	if d.Spec.DirectHost != "" {
 		return d.Spec.DirectHost
 	}
-	return d.Spec.ClusterRef.Name + "-rw"
+	return d.defaultHost()
+}
+
+// defaultHost is the cluster's read-write Service, qualified when it is in another
+// namespace.
+func (d *ZabbixDatabase) defaultHost() string {
+	host := d.Spec.ClusterRef.Name + "-rw"
+	if ns := d.ClusterNamespace(); ns != d.Namespace {
+		host += "." + ns + ".svc"
+	}
+	return host
 }

@@ -46,12 +46,13 @@ metadata:
   name: zabbix-db
 spec:
   clusterRef:
-    name: zabbix-pg            # CNPG Cluster in the same namespace
-  host: zabbix-pg-rw           # default: <cluster>-rw. May point at a Pooler Service.
-  directHost: zabbix-pg-rw     # host used for schema work; default: <cluster>-rw (never a Pooler)
+    name: zabbix-pg            # CNPG Cluster
+    namespace: postgres        # optional; default: the namespace of the ZabbixDatabase
+  host: zabbix-pg-rw           # default: <cluster>-rw (<cluster>-rw.<namespace>.svc for another namespace). May point at a Pooler Service.
+  directHost: zabbix-pg-rw     # host used for schema work; default like host (never a Pooler)
   port: 5432
   database: zabbix
-  credentialsRef:              # required; typically the secret of a CNPG managed role
+  credentialsRef:              # required; a Secret in this namespace, typically of a CNPG managed role
     secretName: pg-zabbix-user
     usernameKey: username
     passwordKey: password
@@ -76,6 +77,25 @@ The controller reads CNPG status and the credentials Secret only. Secrets are re
 from the API server and never cached. It never opens a database connection itself and never
 writes to CNPG objects. A Warning event is emitted when `Ready` becomes False and a Normal
 event when it becomes True.
+
+#### A cluster in another namespace
+
+`clusterRef.namespace` points at a CNPG cluster in another namespace, for example one
+PostgreSQL namespace shared by several applications. The operator then reads the Cluster
+and its Backups there, and the default `host` and `directHost` become
+`<cluster>-rw.<namespace>.svc`, a name CNPG puts in its server certificate, so
+`verify-full` still works.
+
+Secrets do not move: `credentialsRef`, `tls.caSecretRef` and `tls.clientCertSecretRef` name
+Secrets in the namespace of the ZabbixDatabase, because Zabbix pods mount them and a pod can
+only mount Secrets from its own namespace. Copy them there, for example the CNPG
+`<cluster>-app` or managed-role Secret and `<cluster>-ca`, or sync them with a tool such as
+External Secrets. The operator does not copy Secrets itself: it can read Secrets in every
+namespace, and copying on behalf of a ZabbixDatabase would let anyone who may create one read
+any Secret in the cluster.
+
+Network policies in the cluster's namespace must admit the Zabbix server, frontend and
+operator Job pods.
 
 #### TLS to PostgreSQL
 
