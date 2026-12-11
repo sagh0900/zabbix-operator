@@ -53,7 +53,7 @@ func (r *SystemReconciler) majorGates(ctx context.Context, sys *zabbixv1alpha1.Z
 
 	cluster := &unstructured.Unstructured{}
 	cluster.SetGroupVersionKind(CNPGClusterGVK)
-	if err := r.Get(ctx, types.NamespacedName{Namespace: sys.Namespace, Name: db.Spec.ClusterRef.Name}, cluster); err != nil {
+	if err := r.Get(ctx, types.NamespacedName{Namespace: db.ClusterNamespace(), Name: db.Spec.ClusterRef.Name}, cluster); err != nil {
 		return "", "", err
 	}
 	instances, _, _ := unstructured.NestedInt64(cluster.Object, "spec", "instances")
@@ -76,7 +76,7 @@ func (r *SystemReconciler) majorGates(ctx context.Context, sys *zabbixv1alpha1.Z
 		}
 		window = defaultBackupWindow
 	}
-	latest, err := r.latestBackup(ctx, sys.Namespace, db.Spec.ClusterRef.Name)
+	latest, err := r.latestBackup(ctx, db.ClusterNamespace(), db.Spec.ClusterRef.Name)
 	if err != nil {
 		return "", "", err
 	}
@@ -88,11 +88,11 @@ func (r *SystemReconciler) majorGates(ctx context.Context, sys *zabbixv1alpha1.Z
 		if unverified {
 			return "BackupRequired", fmt.Sprintf(
 				"Zabbix %s is not validated with this operator version; upgrading to it needs a completed CNPG Backup of %s within %s (latest: %s)",
-				target.Line(), db.Spec.ClusterRef.Name, window, last), nil
+				target.Line(), clusterName(db), window, last), nil
 		}
 		return "BackupRequired", fmt.Sprintf(
 			"No completed CNPG Backup of %s within %s (latest: %s); take one, or set spec.upgrade.requireBackupWithin: 0s to skip this check",
-			db.Spec.ClusterRef.Name, window, last), nil
+			clusterName(db), window, last), nil
 	}
 	return "", "", nil
 }

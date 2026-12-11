@@ -38,7 +38,7 @@ func testDB() *zabbixv1alpha1.ZabbixDatabase {
 	return &zabbixv1alpha1.ZabbixDatabase{
 		ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "ns", Generation: 1},
 		Spec: zabbixv1alpha1.ZabbixDatabaseSpec{
-			ClusterRef:     zabbixv1alpha1.LocalObjectReference{Name: "pg"},
+			ClusterRef:     zabbixv1alpha1.ClusterReference{Name: "pg"},
 			CredentialsRef: zabbixv1alpha1.CredentialsReference{SecretName: "creds"},
 		},
 	}
@@ -199,8 +199,26 @@ func TestHostDefaults(t *testing.T) {
 	if db.HostOrDefault() != "pg-rw" || db.DirectHostOrDefault() != "pg-rw" {
 		t.Errorf("defaults: %s %s", db.HostOrDefault(), db.DirectHostOrDefault())
 	}
+	db.Spec.ClusterRef.Namespace = "ns"
+	if db.HostOrDefault() != "pg-rw" || db.ClusterKey() != "ns/pg" {
+		t.Errorf("same namespace named: %s %s", db.HostOrDefault(), db.ClusterKey())
+	}
+	db.Spec.ClusterRef.Namespace = "postgres"
+	if db.HostOrDefault() != "pg-rw.postgres.svc" || db.DirectHostOrDefault() != "pg-rw.postgres.svc" ||
+		db.ClusterKey() != "postgres/pg" {
+		t.Errorf("other namespace: %s %s %s", db.HostOrDefault(), db.DirectHostOrDefault(), db.ClusterKey())
+	}
 	db.Spec.Host, db.Spec.DirectHost = "pooler", "direct"
 	if db.HostOrDefault() != "pooler" || db.DirectHostOrDefault() != "direct" {
 		t.Errorf("overrides: %s %s", db.HostOrDefault(), db.DirectHostOrDefault())
+	}
+}
+
+func TestClusterNotFoundNamesTheNamespace(t *testing.T) {
+	db := testDB()
+	db.Spec.ClusterRef.Namespace = "postgres"
+	_, _, msg := clusterReadiness(db, cnpgCluster{})
+	if msg != `CNPG Cluster "postgres/pg" not found` {
+		t.Errorf("message %q", msg)
 	}
 }

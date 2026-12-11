@@ -1008,10 +1008,11 @@ func (r *SystemReconciler) systemsForSecret(ctx context.Context, o client.Object
 	return reqs
 }
 
-// systemsForCluster maps a CNPG cluster to the systems whose database uses it.
+// systemsForCluster maps a CNPG cluster to the systems whose database uses it, in any
+// namespace.
 func (r *SystemReconciler) systemsForCluster(ctx context.Context, ns, cluster string) []reconcile.Request {
 	dbs := &zabbixv1alpha1.ZabbixDatabaseList{}
-	if err := r.List(ctx, dbs, client.InNamespace(ns), client.MatchingFields{indexClusterRef: cluster}); err != nil {
+	if err := r.List(ctx, dbs, client.MatchingFields{indexClusterRef: ns + "/" + cluster}); err != nil {
 		log.FromContext(ctx).Error(err, "listing ZabbixDatabases")
 		return nil
 	}

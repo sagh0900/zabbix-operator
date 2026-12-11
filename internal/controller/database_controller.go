@@ -48,7 +48,7 @@ const cnpgGroup = "postgresql.cnpg.io"
 var CNPGClusterGVK = schema.GroupVersionKind{Group: cnpgGroup, Version: "v1", Kind: "Cluster"}
 
 const (
-	indexClusterRef = ".spec.clusterRef.name"
+	indexClusterRef = ".spec.clusterRef"
 	indexSecretRef  = ".spec.credentialsRef.secretName"
 )
 
@@ -82,7 +82,7 @@ func (r *DatabaseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 
 	cluster := &unstructured.Unstructured{}
 	cluster.SetGroupVersionKind(CNPGClusterGVK)
-	err := r.Get(ctx, types.NamespacedName{Namespace: db.Namespace, Name: db.Spec.ClusterRef.Name}, cluster)
+	err := r.Get(ctx, types.NamespacedName{Namespace: db.ClusterNamespace(), Name: db.Spec.ClusterRef.Name}, cluster)
 	switch {
 	case apierrors.IsNotFound(err), meta.IsNoMatchError(err):
 		// Without CloudNativePG installed, the cluster is reported as missing.
@@ -171,7 +171,7 @@ func (r *DatabaseReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	ctx := context.Background()
 	idx := mgr.GetFieldIndexer()
 	if err := idx.IndexField(ctx, &zabbixv1alpha1.ZabbixDatabase{}, indexClusterRef, func(o client.Object) []string {
-		return []string{o.(*zabbixv1alpha1.ZabbixDatabase).Spec.ClusterRef.Name}
+		return []string{o.(*zabbixv1alpha1.ZabbixDatabase).ClusterKey()}
 	}); err != nil {
 		return err
 	}
@@ -189,7 +189,7 @@ func (r *DatabaseReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if CNPGInstalled(mgr.GetRESTMapper()) {
 		cluster := &unstructured.Unstructured{}
 		cluster.SetGroupVersionKind(CNPGClusterGVK)
-		b = b.Watches(cluster, handler.EnqueueRequestsFromMapFunc(r.byIndex(indexClusterRef)))
+		b = b.Watches(cluster, handler.EnqueueRequestsFromMapFunc(r.byCluster))
 	}
 	return b.Complete(r)
 }
@@ -206,6 +206,20 @@ func CNPGInstalled(mapper meta.RESTMapper) bool {
 		return false
 	}
 	return true
+}
+
+// byCluster maps a CNPG Cluster to the ZabbixDatabases in any namespace that use it.
+func (r *DatabaseReconciler) byCluster(ctx context.Context, o client.Object) []reconcile.Request {
+	list := &zabbixv1alpha1.ZabbixDatabaseList{}
+	if err := r.List(ctx, list, client.MatchingFields{indexClusterRef: o.GetNamespace() + "/" + o.GetName()}); err != nil {
+		log.FromContext(ctx).Error(err, "listing ZabbixDatabases", "field", indexClusterRef)
+		return nil
+	}
+	reqs := make([]reconcile.Request, 0, len(list.Items))
+	for _, db := range list.Items {
+		reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&db)})
+	}
+	return reqs
 }
 
 // byIndex maps an object to the ZabbixDatabases in its namespace whose indexed field
